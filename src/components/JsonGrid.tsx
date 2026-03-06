@@ -18,12 +18,16 @@ const JsonNode = (props: { value: any, name?: string, isLast: boolean }) => {
         if (typeof props.value === 'boolean') colorClass = 'text-blue-400';
         if (props.value === null) colorClass = 'text-gray-500';
 
-        const displayValue = typeof props.value === 'string' ? `"${props.value}"` : String(props.value);
+        const displayValue = typeof props.value === 'string'
+            ? JSON.stringify(props.value)
+            : (typeof props.value === 'number' && !Number.isFinite(props.value))
+                ? String(props.value)
+                : String(props.value);
 
         return (
             <div class="hover:bg-white/5 px-1 py-0.5 rounded">
                 <Show when={props.name}>
-                    <span class="text-purple-400 mr-1">"{props.name}":</span>
+                    <span class="text-purple-400 mr-1">{JSON.stringify(props.name)}:</span>
                 </Show>
                 <span class={colorClass}>{displayValue}</span>
                 <Show when={!props.isLast}>

@@ -213,7 +213,7 @@ export function JsonTable(props: { data: any[] }) {
                                     <For each={columns()}>
                                         {(col) => {
                                             let val;
-                                            if (col === 'value' && (typeof row !== 'object' || row === null)) {
+                                            if (row === null || typeof row !== 'object') {
                                                 val = row;
                                             } else {
                                                 val = row[col];
