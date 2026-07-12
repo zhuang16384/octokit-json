@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@solidjs/testing-library';
-import { JsonTable } from './JsonTable';
+import { JsonTable } from '@/components/JsonTable';
 
 // Helper to find row count text specifically
 const findRowCount = (expectedCount: string) => {
@@ -44,6 +44,11 @@ vi.mock('lucide-solid', () => ({
   ChevronDown: (props: any) => <svg data-testid="chevron-down" {...props} />,
   Check: (props: any) => <svg data-testid="check-icon" {...props} />,
   X: (props: any) => <svg data-testid="x-icon" {...props} />,
+}));
+
+// Mock JsonGrid component for modal content
+vi.mock('@/components/JsonGrid', () => ({
+  JsonGrid: (props: any) => <div data-testid="json-grid">{JSON.stringify(props.data)}</div>,
 }));
 
 describe('JsonTable Component', () => {
@@ -516,6 +521,158 @@ describe('JsonTable Component', () => {
       render(() => <JsonTable data={data} />);
 
       expect(screen.getByText('世界')).toBeInTheDocument();
+    });
+  });
+
+  describe('modal for nested objects/arrays', () => {
+    it('should open modal when clicking on {object} cell', () => {
+      const data = [{ settings: { theme: 'dark', fontSize: 14 } }];
+      render(() => <JsonTable data={data} />);
+
+      // Find the object cell (before modal opens)
+      const objectCell = screen.getByText('{object}');
+      expect(objectCell).toBeInTheDocument();
+
+      // Click the cell
+      fireEvent.click(objectCell);
+
+      // Modal should be open - check for JsonGrid which only exists in modal
+      expect(screen.getByTestId('json-grid')).toBeInTheDocument();
+      // Modal title should also be visible
+      expect(screen.getAllByText('{object}')).toHaveLength(2); // cell + modal title
+    });
+
+    it('should open modal when clicking on [array(n)] cell', () => {
+      const data = [{ items: [1, 2, 3, 4, 5] }];
+      render(() => <JsonTable data={data} />);
+
+      // Find the array cell (before modal opens)
+      const arrayCell = screen.getByText('[array(5)]');
+      expect(arrayCell).toBeInTheDocument();
+
+      // Click the cell
+      fireEvent.click(arrayCell);
+
+      // Modal should be open - check for JsonGrid which only exists in modal
+      expect(screen.getByTestId('json-grid')).toBeInTheDocument();
+      // Modal title should also be visible
+      expect(screen.getAllByText('[array(5)]')).toHaveLength(2); // cell + modal title
+    });
+
+    it('should display nested object data in modal', () => {
+      const nestedData = { theme: 'dark', fontSize: 14 };
+      const data = [{ settings: nestedData }];
+      render(() => <JsonTable data={data} />);
+
+      fireEvent.click(screen.getByText('{object}'));
+
+      // JsonGrid should receive the nested data
+      const jsonGrid = screen.getByTestId('json-grid');
+      expect(jsonGrid.textContent).toContain('theme');
+      expect(jsonGrid.textContent).toContain('dark');
+    });
+
+    it('should display nested array data in modal', () => {
+      const nestedArray = ['a', 'b', 'c'];
+      const data = [{ items: nestedArray }];
+      render(() => <JsonTable data={data} />);
+
+      fireEvent.click(screen.getByText('[array(3)]'));
+
+      // JsonGrid should receive the nested array
+      const jsonGrid = screen.getByTestId('json-grid');
+      expect(jsonGrid.textContent).toContain('a');
+      expect(jsonGrid.textContent).toContain('b');
+      expect(jsonGrid.textContent).toContain('c');
+    });
+
+    it('should close modal when clicking close button', () => {
+      const data = [{ settings: { key: 'value' } }];
+      render(() => <JsonTable data={data} />);
+
+      // Open modal
+      fireEvent.click(screen.getByText('{object}'));
+      expect(screen.getByTestId('json-grid')).toBeInTheDocument();
+
+      // Find and click close button (X button)
+      const closeButton = screen.getByLabelText('Close');
+      fireEvent.click(closeButton);
+
+      // Modal should be closed
+      expect(screen.queryByTestId('json-grid')).not.toBeInTheDocument();
+    });
+
+    it('should close modal when clicking backdrop', () => {
+      const data = [{ settings: { key: 'value' } }];
+      const { container } = render(() => <JsonTable data={data} />);
+
+      // Open modal
+      fireEvent.click(screen.getByText('{object}'));
+      expect(screen.getByTestId('json-grid')).toBeInTheDocument();
+
+      // Find backdrop and click it
+      const backdrop = container.querySelector('.bg-black\\/60');
+      expect(backdrop).toBeInTheDocument();
+      fireEvent.click(backdrop!);
+
+      // Modal should be closed
+      expect(screen.queryByTestId('json-grid')).not.toBeInTheDocument();
+    });
+
+    it('should close modal when pressing ESC key', () => {
+      const data = [{ settings: { key: 'value' } }];
+      render(() => <JsonTable data={data} />);
+
+      // Open modal
+      fireEvent.click(screen.getByText('{object}'));
+      expect(screen.getByTestId('json-grid')).toBeInTheDocument();
+
+      // Press ESC key
+      fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
+
+      // Modal should be closed
+      expect(screen.queryByTestId('json-grid')).not.toBeInTheDocument();
+    });
+
+    it('should handle empty objects', () => {
+      const data = [{ empty: {} }];
+      render(() => <JsonTable data={data} />);
+
+      fireEvent.click(screen.getByText('{object}'));
+
+      expect(screen.getByTestId('json-grid')).toBeInTheDocument();
+    });
+
+    it('should handle empty arrays', () => {
+      const data = [{ empty: [] }];
+      render(() => <JsonTable data={data} />);
+
+      fireEvent.click(screen.getByText('[array(0)]'));
+
+      expect(screen.getByTestId('json-grid')).toBeInTheDocument();
+    });
+
+    it('should handle deeply nested structures', () => {
+      const data = [{ nested: { level1: { level2: { value: 'deep' } } } }];
+      render(() => <JsonTable data={data} />);
+
+      fireEvent.click(screen.getByText('{object}'));
+
+      const jsonGrid = screen.getByTestId('json-grid');
+      expect(jsonGrid.textContent).toContain('level1');
+      expect(jsonGrid.textContent).toContain('level2');
+      expect(jsonGrid.textContent).toContain('deep');
+    });
+
+    it('should handle arrays of objects', () => {
+      const data = [{ users: [{ id: 1, name: 'Alice' }, { id: 2, name: 'Bob' }] }];
+      render(() => <JsonTable data={data} />);
+
+      fireEvent.click(screen.getByText('[array(2)]'));
+
+      const jsonGrid = screen.getByTestId('json-grid');
+      expect(jsonGrid.textContent).toContain('Alice');
+      expect(jsonGrid.textContent).toContain('Bob');
     });
   });
 });

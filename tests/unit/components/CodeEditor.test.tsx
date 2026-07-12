@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@solidjs/testing-library';
-import { CodeEditor } from './CodeEditor';
+import { CodeEditor } from '@/components/CodeEditor';
 
 type OnChangeFunc = (value: string) => void;
 

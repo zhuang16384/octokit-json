@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@solidjs/testing-library';
-import App from './App';
+import App from '@/App';
 
 // Mock split.js
 vi.mock('split.js', () => ({

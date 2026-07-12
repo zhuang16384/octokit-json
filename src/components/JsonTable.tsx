@@ -2,8 +2,10 @@ import { For, Show, createSignal, createMemo } from 'solid-js';
 import { createVirtualizer } from '@tanstack/solid-virtual';
 import { cn } from "@/lib/utils";
 import { Filter, ChevronUp, ChevronDown, Check, X } from 'lucide-solid';
+import { Modal } from "@/components/ui/modal";
+import { JsonGrid } from "./JsonGrid";
 
-const TableCell = (props: { value: any }) => {
+const TableCell = (props: { value: any; onObjectClick?: (value: any, label: string) => void }) => {
     // Determine type for styling
     const type = typeof props.value;
     const isNull = props.value === null;
@@ -29,7 +31,11 @@ const TableCell = (props: { value: any }) => {
         const isArray = Array.isArray(props.value);
         const label = isArray ? `[array(${props.value.length})]` : `{object}`;
         return (
-            <div class="px-2 py-1.5 border-r border-[#333] text-purple-400 text-xs italic cursor-pointer hover:underline h-full flex items-center" title={JSON.stringify(props.value)}>
+            <div
+                class="px-2 py-1.5 border-r border-[#333] text-purple-400 text-xs italic cursor-pointer hover:text-blue-400 hover:underline h-full flex items-center"
+                title={JSON.stringify(props.value)}
+                onClick={() => props.onObjectClick?.(props.value, label)}
+            >
                 {label}
             </div>
         );
@@ -45,6 +51,23 @@ export function JsonTable(props: { data: any[] }) {
     const [sortCol, setSortCol] = createSignal<string | null>(null);
     const [sortDesc, setSortDesc] = createSignal(false);
     const [filterText, setFilterText] = createSignal("");
+
+    // Modal state for nested objects/arrays
+    const [modalIsOpen, setModalIsOpen] = createSignal(false);
+    const [modalData, setModalData] = createSignal<any>(null);
+    const [modalTitle, setModalTitle] = createSignal("");
+
+    const openModal = (data: any, title: string) => {
+        setModalData(data);
+        setModalTitle(title);
+        setModalIsOpen(true);
+    };
+
+    const closeModal = () => {
+        setModalIsOpen(false);
+        setModalData(null);
+        setModalTitle("");
+    };
 
     // 1. Schema Inference: Gather all unique keys
     const columns = createMemo(() => {
@@ -221,7 +244,7 @@ export function JsonTable(props: { data: any[] }) {
                                             return (
                                                 <div class="flex-1 min-w-[150px] overflow-hidden h-full">
                                                     <Show when={val !== undefined} fallback={<div class="h-full border-r border-[#333] bg-[#252526]/50"></div>}>
-                                                        <TableCell value={val} />
+                                                        <TableCell value={val} onObjectClick={openModal} />
                                                     </Show>
                                                 </div>
                                             )
@@ -233,6 +256,11 @@ export function JsonTable(props: { data: any[] }) {
                     </For>
                 </div>
             </div>
+
+            {/* Modal for nested objects/arrays */}
+            <Modal isOpen={modalIsOpen()} onClose={closeModal} title={modalTitle()}>
+                <JsonGrid data={modalData()} />
+            </Modal>
         </div>
     );
 }

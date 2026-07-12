@@ -1,9 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@solidjs/testing-library';
-import { JsonGrid } from './JsonGrid';
+import { JsonGrid } from '@/components/JsonGrid';
 
 // Mock JsonTable component
-vi.mock('./JsonTable', () => ({
+vi.mock('@/components/JsonTable', () => ({
   JsonTable: (props: { data: unknown[] }) => (
     <div data-testid="json-table" data-row-count={props.data.length}>
       Mock JsonTable with {props.data.length} rows
