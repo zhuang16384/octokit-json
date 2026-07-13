@@ -12,8 +12,8 @@ dist
 dist-ssr
 *.local
 
-# Test coverage
-coverage
+# Test outputs
+tests/.outputs
 
 # Editor directories and files
 .vscode/*

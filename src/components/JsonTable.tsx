@@ -1,238 +1,215 @@
-import { For, Show, createSignal, createMemo } from 'solid-js';
-import { createVirtualizer } from '@tanstack/solid-virtual';
-import { cn } from "@/lib/utils";
-import { Filter, ChevronUp, ChevronDown, Check, X } from 'lucide-solid';
+import { For, Show, createMemo, createSignal } from "solid-js";
+import {
+  TYPE_COLORS,
+  cellFor,
+  columnTypeHint,
+  displayVal,
+  type Cell,
+  type TableItem,
+  type TableModel,
+} from "@/lib/json";
 
-const TableCell = (props: { value: any }) => {
-    // Determine type for styling
-    const type = typeof props.value;
-    const isNull = props.value === null;
+/**
+ * Table renderer matching the JSON·GRID design: sticky header + sticky index
+ * column, sortable headers with type hints, zebra striping, inline cell
+ * editing, click-to-copy (scalars) and click-to-inspect (nested).
+ *
+ * Filtering / sorting / column visibility live in the parent; this component
+ * only owns the per-cell editing buffer.
+ */
 
-    if (isNull) return <div class="px-2 py-1.5 border-r border-[#333] text-gray-500 italic text-xs h-full flex items-center overflow-hidden">null</div>;
-
-    if (type === 'boolean') {
-        return (
-            <div class={cn("px-2 py-1.5 border-r border-[#333] text-xs font-bold h-full flex items-center", props.value ? "text-green-500" : "text-red-500")}>
-                <Show when={props.value} fallback={<X class="w-3 h-3 mr-1" />}>
-                    <Check class="w-3 h-3 mr-1" />
-                </Show>
-                {String(props.value)}
-            </div>
-        );
-    }
-
-    if (type === 'number') {
-        return <div class="px-2 py-1.5 border-r border-[#333] text-blue-400 text-xs text-right h-full flex items-center justify-end font-mono">{props.value}</div>;
-    }
-
-    if (type === 'object') {
-        const isArray = Array.isArray(props.value);
-        const label = isArray ? `[array(${props.value.length})]` : `{object}`;
-        return (
-            <div class="px-2 py-1.5 border-r border-[#333] text-purple-400 text-xs italic cursor-pointer hover:underline h-full flex items-center" title={JSON.stringify(props.value)}>
-                {label}
-            </div>
-        );
-    }
-
-    // Default String
-    return <div class="px-2 py-1.5 border-r border-[#333] text-gray-300 text-xs h-full flex items-center truncate" title={String(props.value)}>{String(props.value)}</div>;
+export interface JsonTableProps {
+  model: TableModel | null;
+  /** Rows already filtered + sorted by the parent. */
+  items: { item: TableItem; displayIndex: string | number }[];
+  visibleCols: string[];
+  flatten: boolean;
+  sortKey: string | null;
+  sortDir: number; // 1 asc, -1 desc, 0 none
+  onSort: (col: string) => void;
+  onInspect: (value: unknown, label: string) => void;
+  onCopy: (v: unknown) => void;
+  onEditCell: (path: (string | number)[], value: unknown) => void;
 }
 
-export function JsonTable(props: { data: any[] }) {
-    let parentRef: HTMLDivElement | undefined;
+const pathKey = (path: (string | number)[]) => JSON.stringify(path);
 
-    const [sortCol, setSortCol] = createSignal<string | null>(null);
-    const [sortDesc, setSortDesc] = createSignal(false);
-    const [filterText, setFilterText] = createSignal("");
+export function JsonTable(props: JsonTableProps) {
+  // Inline-edit buffer: the path-string of the cell being edited (or null).
+  const [editing, setEditing] = createSignal<string | null>(null);
+  let editInput: HTMLInputElement | undefined;
 
-    // 1. Schema Inference: Gather all unique keys
-    const columns = createMemo(() => {
-        const keys = new Set<string>();
-        props.data.forEach(item => {
-            if (typeof item === 'object' && item !== null) {
-                Object.keys(item).forEach(k => keys.add(k));
-            } else {
-                keys.add("value");
-            }
-        });
-        return Array.from(keys);
+  const focusEdit = (el: HTMLInputElement) => {
+    editInput = el;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.select();
     });
+  };
 
-    // 2. Process Data: Filter -> Sort
-    const sortedData = createMemo(() => {
-        let d = props.data;
+  const commitEdit = (cell: Cell) => {
+    if (!cell.path || !editInput) {
+      setEditing(null);
+      return;
+    }
+    const raw = editInput.value;
+    let val: unknown;
+    if (raw === "") val = "";
+    else {
+      try {
+        val = JSON.parse(raw);
+      } catch {
+        val = raw; // fall back to a plain string
+      }
+    }
+    props.onEditCell(cell.path, val);
+    setEditing(null);
+  };
 
-        // Filter
-        if (filterText()) {
-            const lowerFilter = filterText().toLowerCase();
-            d = d.filter(item => {
-                const s = JSON.stringify(item).toLowerCase();
-                return s.includes(lowerFilter);
-            });
-        }
-
-        // Sort
-        if (sortCol()) {
-            const col = sortCol()!;
-            d = [...d].sort((a, b) => {
-                const valA = (col === "value") ? a : a[col];
-                const valB = (col === "value") ? b : b[col];
-
-                if (valA === valB) return 0;
-                if (valA === undefined) return 1;
-                if (valB === undefined) return -1;
-
-                const comp = valA < valB ? -1 : 1;
-                return sortDesc() ? -comp : comp;
-            });
-        }
-
-        return d;
-    });
-
-    // 3. Virtualizer
-    const rowVirtualizer = createVirtualizer({
-        get count() { return sortedData().length },
-        getScrollElement: () => parentRef || null,
-        estimateSize: () => 35, // Row height
-        overscan: 5,
-    });
-
-    const toggleSort = (col: string) => {
-        if (sortCol() === col) {
-            if (sortDesc()) {
-                setSortCol(null);
-                setSortDesc(false);
-            } else {
-                setSortDesc(true);
-            }
-        } else {
-            setSortCol(col);
-            setSortDesc(false);
-        }
-    };
-
-    return (
-        <div class="flex flex-col h-full w-full bg-[#1e1e1e]">
-            {/* Toolbar / Global Filter */}
-            <div class="h-12 bg-[#252526] border-b border-[#333] flex items-center px-4 space-x-2 shrink-0">
-                <div class="flex items-center mr-4">
-                    <div class="w-5 h-5 text-green-500 mr-2 flex items-center justify-center">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-5 h-5"><path d="M3 3h18v18H3V3zm16 16V5H5v14h14zM7 7h10v2H7V7zm0 4h10v2H7v-2zm0 4h7v2H7v-2z" /></svg>
-                    </div>
-                    {/* Using hardcoded SVG or Grid icon if available in scope. The user has 'Grid' from lucide-solid imported in JsonGrid, but generic Table icon here is fine or we can import Grid */}
-                    <span class="font-bold text-sm text-gray-200">SMART GRID</span>
-                </div>
-
-                <div class="flex-1" />
-
-                <div class="relative flex items-center group">
-                    <Filter class="w-3.5 h-3.5 text-gray-400 absolute left-2 pointer-events-none group-focus-within:text-blue-400 transition-colors" />
-                    <input
-                        type="text"
-                        placeholder="Filter data..."
-                        class="bg-[#1e1e1e] border border-[#333] text-xs text-gray-300 pl-8 pr-2 py-1 h-7 rounded focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 w-48 transition-all"
-                        value={filterText()}
-                        onInput={(e) => setFilterText(e.currentTarget.value)}
-                    />
-                    <Show when={filterText()}>
-                        <button onClick={() => setFilterText('')} class="absolute right-2 text-gray-500 hover:text-white">
-                            <X class="w-3 h-3" />
-                        </button>
-                    </Show>
-                </div>
-
-                <div class="w-[1px] h-4 bg-[#444] mx-2" />
-
-                <div class="text-xs text-gray-500 font-mono">
-                    {sortedData().length} <span class="hidden sm:inline">rows</span>
-                </div>
-            </div>
-
-            {/* Grid Header */}
-            <div class="flex bg-[#2d2d2d] border-b border-[#333] overflow-hidden shrink-0" style={{ "padding-right": "15px" }}> {/* padding for scrollbar */}
-                {/* Index Header */}
-                <div class="flex-shrink-0 w-12 border-r border-[#333] px-2 py-2 text-xs font-bold text-gray-400 bg-[#2d2d2d] truncate">#</div>
-
-                <For each={columns()}>
-                    {(col) => (
-                        <div
-                            class="flex-1 min-w-[150px] border-r border-[#333] px-2 py-2 text-xs font-bold text-gray-300 bg-[#2d2d2d] cursor-pointer hover:bg-[#383838] flex items-center justify-between select-none"
-                            onClick={() => toggleSort(col)}
-                        >
-                            <span class="truncate">{col}</span>
-                            <div class="flex flex-col">
-                                <Show when={sortCol() === col}>
-                                    <Show when={!sortDesc()} fallback={<ChevronDown class="w-3 h-3 text-blue-400" />}>
-                                        <ChevronUp class="w-3 h-3 text-blue-400" />
-                                    </Show>
-                                </Show>
-                                <Show when={sortCol() !== col}>
-                                    <div class="w-3 h-3" />
-                                </Show>
-                            </div>
-                        </div>
-                    )}
-                </For>
-            </div>
-
-
-            {/* Virtualized Body */}
-            <div
-                ref={parentRef}
-                class="flex-1 overflow-auto"
-            >
-                <div
-                    style={{
-                        height: `${rowVirtualizer.getTotalSize()}px`,
-                        width: '100%',
-                        position: 'relative',
-                    }}
+  return (
+    <table class="w-max min-w-full border-collapse text-[12.5px]">
+      <thead>
+        <tr>
+          <th class="sticky left-0 top-0 z-[13] border-r border-b border-[#30363d] border-r-[#21262d] bg-[#161b22] px-2.5 py-[7px] text-right text-[10px] font-semibold text-[#484f58] select-none">
+            #
+          </th>
+          <For each={props.visibleCols}>
+            {(col) => {
+              const active = () => props.sortKey === col && props.sortDir !== 0;
+              const hint = () =>
+                props.model ? columnTypeHint(col, props.model!, props.flatten) : "undefined";
+              return (
+                <th
+                  onClick={() => props.onSort(col)}
+                  title={`Sort by ${col}`}
+                  class="sticky top-0 z-[11] max-w-[260px] cursor-pointer select-none whitespace-nowrap border-b border-[#30363d] border-r border-[#21262d] px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-[0.4px]"
+                  style={{
+                    background: active() ? "#1c2333" : "#161b22",
+                    color: active() ? "#58a6ff" : "#8b949e",
+                  }}
                 >
-                    <For each={rowVirtualizer.getVirtualItems()}>
-                        {(virtualRow) => {
-                            const row = sortedData()[virtualRow.index];
-                            return (
-                                <div
-                                    style={{
-                                        position: 'absolute',
-                                        top: 0,
-                                        left: 0,
-                                        width: '100%',
-                                        height: `${virtualRow.size}px`,
-                                        transform: `translateY(${virtualRow.start}px)`,
-                                    }}
-                                    class={cn("flex hover:bg-[#2a2d2e] transition-colors border-b border-[#333] box-border", virtualRow.index % 2 === 0 ? "bg-[#1e1e1e]" : "bg-[#1e1e1e]")}
-                                >
-                                    {/* Index Column */}
-                                    <div class="flex-shrink-0 w-12 border-r border-[#333] px-2 py-1.5 text-xs text-gray-500 text-center bg-[#252526] h-full flex items-center justify-center">
-                                        {virtualRow.index + 1}
-                                    </div>
+                  <span class="inline-flex items-center gap-1.5">
+                    <span class="overflow-hidden text-ellipsis">{col}</span>
+                    <span class="text-[11px] text-[#58a6ff]">
+                      {active() ? (props.sortDir === 1 ? "↑" : "↓") : "↕"}
+                    </span>
+                  </span>
+                  <span class="mt-px block text-[9px] font-normal normal-case tracking-normal text-[#484f58]">
+                    {hint()}
+                  </span>
+                </th>
+              );
+            }}
+          </For>
+        </tr>
+      </thead>
+      <tbody>
+        <For each={props.items}>
+          {(row, i) => (
+            <tr
+              class="group transition-colors hover:bg-[#12213a]"
+              style={{ background: i() % 2 ? "#0f141b" : "#0d1117" }}
+            >
+              <td
+                class="sticky left-0 z-[10] border-b border-r border-[#21262d] px-2.5 py-1 text-right text-[10px] text-[#484f58] select-none"
+                style={{ background: "inherit" }}
+              >
+                {row.displayIndex}
+              </td>
+              <For each={props.visibleCols}>
+                {(col) => {
+                  const m = props.model!;
+                  const cell = createMemo(() => cellFor(row.item, col, m, props.flatten));
+                  const isNested = () => {
+                    const t = cell().type;
+                    return t === "object" || t === "array";
+                  };
+                  const cellPathKey = () => (cell().path ? pathKey(cell().path!) : null);
+                  const isEditing = () =>
+                    editing() !== null && editing() === cellPathKey();
 
-                                    <For each={columns()}>
-                                        {(col) => {
-                                            let val;
-                                            if (row === null || typeof row !== 'object') {
-                                                val = row;
-                                            } else {
-                                                val = row[col];
-                                            }
-                                            return (
-                                                <div class="flex-1 min-w-[150px] overflow-hidden h-full">
-                                                    <Show when={val !== undefined} fallback={<div class="h-full border-r border-[#333] bg-[#252526]/50"></div>}>
-                                                        <TableCell value={val} />
-                                                    </Show>
-                                                </div>
-                                            )
-                                        }}
-                                    </For>
-                                </div>
-                            );
-                        }}
-                    </For>
-                </div>
-            </div>
-        </div>
-    );
+                  return (
+                    <td
+                      title={
+                        isNested()
+                          ? "Click to inspect"
+                          : cell().editable
+                            ? "Click to copy · Double-click to edit"
+                            : "Click to copy"
+                      }
+                      class="group max-w-[320px] cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap border-b border-r border-[#21262d] border-r-[#161b22] px-3 py-1 align-top"
+                      onClick={() => {
+                        const c = cell();
+                        if (isEditing()) return;
+                        if (isNested()) {
+                          props.onInspect(
+                            c.value,
+                            (m.kind === "array" ? `[${row.item.base[0]}].` : "") + col,
+                          );
+                        } else {
+                          props.onCopy(c.value);
+                        }
+                      }}
+                      onDblClick={() => {
+                        const c = cell();
+                        if (c.editable && cellPathKey()) setEditing(cellPathKey());
+                      }}
+                    >
+                      <Show
+                        when={!isEditing()}
+                        fallback={
+                          <input
+                            ref={focusEdit}
+                            value={
+                              cell().value === undefined ||
+                              cell().value === null ||
+                              typeof cell().value === "object"
+                                ? ""
+                                : String(cell().value)
+                            }
+                            class="w-full rounded border border-[#58a6ff] bg-[#010409] px-1.5 py-0.5 font-mono text-[12.5px] text-[#c9d1d9] outline-none"
+                            onClick={(e) => e.stopPropagation()}
+                            onKeyDown={(e) => {
+                              const c = cell();
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                commitEdit(c);
+                              } else if (e.key === "Escape") {
+                                setEditing(null);
+                              }
+                            }}
+                            onBlur={() => commitEdit(cell())}
+                          />
+                        }
+                      >
+                        <span
+                          style={{
+                            color: cell().isKey ? "#a5d6ff" : TYPE_COLORS[cell().type] || "#c9d1d9",
+                            ...(isNested()
+                              ? {
+                                  border: "1px solid #30363d",
+                                  "border-radius": "4px",
+                                  padding: "0 6px",
+                                  background: "#161b22",
+                                  "font-size": "11px",
+                                }
+                              : {}),
+                            ...(cell().type === "null" || cell().type === "undefined"
+                              ? { "font-style": "italic", opacity: "0.85" }
+                              : {}),
+                          }}
+                        >
+                          {displayVal(cell().value, cell().type)}
+                        </span>
+                      </Show>
+                    </td>
+                  );
+                }}
+              </For>
+            </tr>
+          )}
+        </For>
+      </tbody>
+    </table>
+  );
 }
